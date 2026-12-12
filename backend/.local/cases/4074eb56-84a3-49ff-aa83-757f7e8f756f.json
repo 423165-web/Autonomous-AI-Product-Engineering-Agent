@@ -1,0 +1,67 @@
+{
+  "id": "4074eb56-84a3-49ff-aa83-757f7e8f756f",
+  "createdAt": "2026-12-12T18:25:01.735Z",
+  "updatedAt": "2026-12-12T18:25:32.677Z",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Hello"
+    },
+    {
+      "role": "assistant",
+      "content": "I’ve recorded the request. I need a little more context before I can recommend a safe next step."
+    },
+    {
+      "role": "user",
+      "content": "Is there any bugs identified in the backend?"
+    },
+    {
+      "role": "assistant",
+      "content": "I’ve recorded the request. I need a little more context before I can recommend a safe next step."
+    }
+  ],
+  "analysis": {
+    "category": "Bug",
+    "confidence": 0.66,
+    "response": "I’ve recorded the request. I need a little more context before I can recommend a safe next step.",
+    "questions": [
+      "What were you trying to do, what happened instead, and who is affected?"
+    ],
+    "nextAction": "Clarify the request before choosing an implementation path.",
+    "evidence": [],
+    "prd": [],
+    "status": "Gathering context"
+  },
+  "events": [
+    {
+      "id": "30bf8086-f490-4d36-9f3b-a57e150b217f",
+      "at": "2026-12-12T18:25:01.736Z",
+      "type": "request_received",
+      "summary": "Requester added a message (5 characters)."
+    },
+    {
+      "id": "37b67afa-6907-4cf5-bdff-3b9b518bd3ca",
+      "at": "2026-12-12T18:25:01.736Z",
+      "type": "analysis_completed",
+      "summary": "Analysis completed as Needs more information; status: Gathering context."
+    },
+    {
+      "id": "2a3e0442-bc13-468f-964f-01a71337e04f",
+      "at": "2026-12-12T18:25:32.677Z",
+      "type": "request_received",
+      "summary": "Requester added a message (44 characters)."
+    },
+    {
+      "id": "a38eb256-67b1-4845-aded-0c6909e13e28",
+      "at": "2026-12-12T18:25:32.677Z",
+      "type": "classification_changed",
+      "summary": "Classification changed from Needs more information to Bug."
+    },
+    {
+      "id": "bdbd2d63-4c18-40fe-a7d8-73e85967fd2c",
+      "at": "2026-12-12T18:25:32.677Z",
+      "type": "analysis_completed",
+      "summary": "Analysis completed as Bug; status: Gathering context."
+    }
+  ]
+}

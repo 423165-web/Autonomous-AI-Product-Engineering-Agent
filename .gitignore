@@ -12,3 +12,5 @@
 # Local environment variables
 .env*
 !.env.example
+# Local-only case snapshots. Replace with a shared database before deployment.
+frontend/.local/

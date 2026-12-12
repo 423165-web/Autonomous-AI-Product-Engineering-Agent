@@ -1,0 +1,65 @@
+{
+  "id": "f3516bf4-fbeb-46fb-a910-f2d4b9a81211",
+  "createdAt": "2026-12-12T19:32:10.364Z",
+  "updatedAt": "2026-12-12T19:32:21.673Z",
+  "messages": [
+    {
+      "role": "user",
+      "content": "sfdbv"
+    },
+    {
+      "role": "assistant",
+      "content": "I’ve recorded the request. I need a little more context before I can recommend a safe next step."
+    },
+    {
+      "role": "user",
+      "content": "mldfbksdhjb"
+    },
+    {
+      "role": "assistant",
+      "content": "I’ve recorded the request. I need a little more context before I can recommend a safe next step."
+    }
+  ],
+  "analysis": {
+    "category": "Needs more information",
+    "confidence": 0.42,
+    "response": "I’ve recorded the request. I need a little more context before I can recommend a safe next step.",
+    "questions": [
+      "What were you trying to do, what happened instead, and who is affected?"
+    ],
+    "nextAction": "Clarify the request before choosing an implementation path.",
+    "evidence": [],
+    "prd": [],
+    "status": "Gathering context",
+    "decision": {
+      "outcome": "ask_for_context",
+      "rationale": "Important context is still missing, so ask before recommending implementation."
+    }
+  },
+  "events": [
+    {
+      "id": "4014134b-f299-439c-b052-b15136799fa9",
+      "at": "2026-12-12T19:32:10.364Z",
+      "type": "request_received",
+      "summary": "Requester added a message (5 characters)."
+    },
+    {
+      "id": "8e3779fe-583a-43d6-91ef-434a714fa604",
+      "at": "2026-12-12T19:32:10.364Z",
+      "type": "analysis_completed",
+      "summary": "Analysis completed as Needs more information; status: Gathering context."
+    },
+    {
+      "id": "9f421e69-3350-4f6d-9aed-c8fcba3d8f10",
+      "at": "2026-12-12T19:32:21.673Z",
+      "type": "request_received",
+      "summary": "Requester added a message (11 characters)."
+    },
+    {
+      "id": "02b249cf-8d99-4288-a785-cb59eed14c87",
+      "at": "2026-12-12T19:32:21.673Z",
+      "type": "analysis_completed",
+      "summary": "Analysis completed as Needs more information; status: Gathering context."
+    }
+  ]
+}

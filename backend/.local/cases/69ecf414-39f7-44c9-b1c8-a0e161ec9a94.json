@@ -1,0 +1,45 @@
+{
+  "id": "69ecf414-39f7-44c9-b1c8-a0e161ec9a94",
+  "createdAt": "2026-12-12T19:22:17.262Z",
+  "updatedAt": "2026-12-12T19:22:17.262Z",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Hello"
+    },
+    {
+      "role": "assistant",
+      "content": "I’ve recorded the request. I need a little more context before I can recommend a safe next step."
+    }
+  ],
+  "analysis": {
+    "category": "Needs more information",
+    "confidence": 0.42,
+    "response": "I’ve recorded the request. I need a little more context before I can recommend a safe next step.",
+    "questions": [
+      "What were you trying to do, what happened instead, and who is affected?"
+    ],
+    "nextAction": "Clarify the request before choosing an implementation path.",
+    "evidence": [],
+    "prd": [],
+    "status": "Gathering context",
+    "decision": {
+      "outcome": "ask_for_context",
+      "rationale": "Important context is still missing, so ask before recommending implementation."
+    }
+  },
+  "events": [
+    {
+      "id": "08853c44-d8e5-44cc-9555-375b2af557e3",
+      "at": "2026-12-12T19:22:17.263Z",
+      "type": "request_received",
+      "summary": "Requester added a message (5 characters)."
+    },
+    {
+      "id": "bbb1833c-b892-433b-87b1-ea109ac78067",
+      "at": "2026-12-12T19:22:17.263Z",
+      "type": "analysis_completed",
+      "summary": "Analysis completed as Needs more information; status: Gathering context."
+    }
+  ]
+}

@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { analyzeCase } from "@/lib/workflow";
-import { analyzeWithOpenAI } from "@/lib/ai/provider";
+import { runSandboxWorkflow } from "@/lib/workflow";
+import { analyzeWithOllama } from "@/lib/ai/provider";
 import { getCase, listCases, saveCase } from "@/lib/case-store";
-import type { CaseEvent, Message } from "@/lib/types";
+import { databaseConfigured } from "@/lib/db/pool";
+import type { CaseEvent, Message, ToolCallSummary } from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -30,7 +31,9 @@ function event(type: CaseEvent["type"], summary: string): CaseEvent {
 export async function GET() {
   try {
     const records = await listCases();
+    const storage = databaseConfigured() ? "postgres" : "local";
     return NextResponse.json({
+      storage,
       cases: records.map(({ id, createdAt, updatedAt, analysis, events }) => ({
         id,
         createdAt,
@@ -41,7 +44,7 @@ export async function GET() {
       })),
     });
   } catch (error) {
-    console.error("Could not list local cases", error);
+    console.error("Could not list cases", error);
     return NextResponse.json({ error: "Could not load saved cases." }, { status: 500 });
   }
 }
@@ -68,23 +71,29 @@ export async function POST(request: Request) {
 
     const priorMessages = existing?.messages ?? cleanHistory(body.history);
     const conversation: Message[] = [...priorMessages, { role: "user", content: message }];
-    let mode: "openai" | "sandbox" = "openai";
+    let mode: "ollama" | "sandbox" = "ollama";
     let providerWarning: string | null = null;
     let analysis;
+    let toolCalls: ToolCallSummary[] = [];
 
     try {
-      const modelAnalysis = await analyzeWithOpenAI(conversation);
-      if (modelAnalysis) {
-        analysis = modelAnalysis;
+      const modelResult = await analyzeWithOllama(conversation, caseId ?? undefined);
+      if (modelResult) {
+        analysis = modelResult.analysis;
+        toolCalls = modelResult.toolCalls;
       } else {
         mode = "sandbox";
-        analysis = analyzeCase(message, priorMessages);
+        const sandboxResult = runSandboxWorkflow(message, priorMessages, caseId ?? undefined);
+        analysis = sandboxResult.analysis;
+        toolCalls = sandboxResult.toolCalls;
       }
     } catch (error) {
       console.error("Model analysis failed; using sandbox workflow", error);
       mode = "sandbox";
-      providerWarning = "The AI provider could not be reached, so this response uses the sandbox workflow.";
-      analysis = analyzeCase(message, priorMessages);
+      providerWarning = "Local Ollama could not be reached, so this response uses the sandbox workflow.";
+      const sandboxResult = runSandboxWorkflow(message, priorMessages, caseId ?? undefined);
+      analysis = sandboxResult.analysis;
+      toolCalls = sandboxResult.toolCalls;
     }
 
     const now = new Date().toISOString();
@@ -110,7 +119,9 @@ export async function POST(request: Request) {
       analysis,
       mode,
       providerWarning,
+      storage: databaseConfigured() ? "postgres" : "local",
       events: record.events,
+      toolCalls,
     });
   } catch (error) {
     console.error("Could not process case", error);

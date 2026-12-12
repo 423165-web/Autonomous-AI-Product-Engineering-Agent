@@ -1,7 +1,13 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import type { CaseAnalysis, CaseEvent, CaseAnalysisResponse, Message } from "@/lib/types";
+import type { CaseAnalysis, CaseEvent, CaseAnalysisResponse, Message, ToolCallSummary } from "@/lib/types";
+type DatabaseStatus = { mode: "postgres" | "local"; configured: boolean; connected: boolean };
+type ToolCatalog = {
+  authorizedTools: Array<{ name: string; scope: string; target: string; description: string }>;
+  blockedActions: Array<{ name: string; reason: string }>;
+  liveSystemAccess: boolean;
+};
 
 const scenarios = [
   { label: "Incorrect dashboard numbers", text: "The collection dashboard is showing incorrect numbers." },
@@ -21,10 +27,26 @@ export default function Home() {
   const [analysis, setAnalysis] = useState<CaseAnalysis | null>(null);
   const [caseId, setCaseId] = useState<string | null>(null);
   const [events, setEvents] = useState<CaseEvent[]>([]);
-  const [mode, setMode] = useState<"openai" | "sandbox">("sandbox");
+  const [toolCalls, setToolCalls] = useState<ToolCallSummary[]>([]);
+  const [mode, setMode] = useState<"ollama" | "sandbox">("sandbox");
   const [providerWarning, setProviderWarning] = useState<string | null>(null);
+  const [databaseStatus, setDatabaseStatus] = useState<DatabaseStatus | null>(null);
+  const [toolCatalog, setToolCatalog] = useState<ToolCatalog | null>(null);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/db/status")
+      .then((response) => response.json())
+      .then((status: DatabaseStatus) => { if (active) setDatabaseStatus(status); })
+      .catch(() => { if (active) setDatabaseStatus({ mode: "local", configured: false, connected: false }); });
+    fetch("/api/tools")
+      .then((response) => response.json())
+      .then((catalog: ToolCatalog) => { if (active) setToolCatalog(catalog); })
+      .catch(() => { if (active) setToolCatalog(null); });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     const saved = window.localStorage.getItem("resolve-ai-case");
@@ -35,21 +57,23 @@ export default function Home() {
         messages?: Message[];
         analysis?: CaseAnalysis | null;
         events?: CaseEvent[];
-        mode?: "openai" | "sandbox";
+        toolCalls?: ToolCallSummary[];
+        mode?: "ollama" | "openai" | "sandbox";
       };
       if (Array.isArray(state.messages) && state.messages.length) setMessages(state.messages);
       if (state.analysis) setAnalysis(state.analysis);
       if (state.caseId) setCaseId(state.caseId);
       if (Array.isArray(state.events)) setEvents(state.events);
-      if (state.mode) setMode(state.mode);
+      if (Array.isArray(state.toolCalls)) setToolCalls(state.toolCalls);
+      if (state.mode) setMode(state.mode === "openai" ? "ollama" : state.mode);
     } catch {
       window.localStorage.removeItem("resolve-ai-case");
     }
   }, []);
 
   useEffect(() => {
-    window.localStorage.setItem("resolve-ai-case", JSON.stringify({ caseId, messages, analysis, events, mode }));
-  }, [caseId, messages, analysis, events, mode]);
+    window.localStorage.setItem("resolve-ai-case", JSON.stringify({ caseId, messages, analysis, events, toolCalls, mode }));
+  }, [caseId, messages, analysis, events, toolCalls, mode]);
 
   const confidence = useMemo(() => analysis ? `${Math.round(analysis.confidence * 100)}%` : "—", [analysis]);
 
@@ -74,6 +98,8 @@ export default function Home() {
       setCaseId(data.caseId);
       setAnalysis(data.analysis);
       setEvents(data.events);
+      setToolCalls(data.toolCalls ?? []);
+      setDatabaseStatus({ mode: data.storage, configured: data.storage === "postgres", connected: data.storage === "postgres" });
       setMode(data.mode);
       setProviderWarning(data.providerWarning ?? null);
       setMessages([...nextMessages, { role: "assistant", content: data.analysis.response }]);
@@ -90,6 +116,7 @@ export default function Home() {
     setAnalysis(null);
     setCaseId(null);
     setEvents([]);
+    setToolCalls([]);
     setMode("sandbox");
     setProviderWarning(null);
     setInput("");
@@ -105,7 +132,7 @@ export default function Home() {
     <main className="shell">
       <header className="topbar">
         <a className="brand" href="#top"><span className="brand-mark">R</span><span>resolve<span className="brand-light">.ai</span></span></a>
-        <div className="topbar-right"><span className="sandbox"><span className="live-dot" /> {mode === "openai" ? "OpenAI model" : "Sandbox mode"}</span><button className="reset-button" onClick={reset}>New case</button></div>
+        <div className="topbar-right"><span className="sandbox"><span className="live-dot" /> {mode === "ollama" ? "Ollama local model" : "Sandbox mode"}</span><span className="status">{databaseStatus?.connected ? "PostgreSQL connected" : databaseStatus?.mode === "local" ? "Local file fallback" : databaseStatus ? "Database unavailable" : "Checking database…"}</span><button className="reset-button" onClick={reset}>New case</button></div>
       </header>
 
       <section className="hero" id="top">
@@ -129,6 +156,33 @@ export default function Home() {
           <div className="panel-heading"><div><span className="section-kicker">02 / CASE BRIEF</span><h2>What we know</h2></div><span className={`status ${analysis?.status === "Escalated" ? "status-alert" : ""}`}>{analysis?.status ?? "Waiting"}</span></div>
           {providerWarning ? <div className="brief-section"><span className="field-label">PROVIDER NOTICE</span><p>{providerWarning}</p></div> : null}
           <div className="classification"><span className="field-label">CURRENT CLASSIFICATION</span><div className="classification-main"><span className="category-icon">✳</span><strong>{analysis?.category ?? "Not classified yet"}</strong></div><div className="confidence"><span>Confidence</span><strong>{confidence}</strong><div className="confidence-track"><i style={{ width: confidence }} /></div></div></div>
+          {analysis?.decision ? <div className="brief-section"><span className="field-label">STRUCTURED DECISION</span><p><strong>{analysis.decision.outcome.replaceAll("_", " ")}</strong> — {analysis.decision.rationale}</p></div> : null}
+          {toolCalls.length ? (
+            <div className="brief-section">
+              <span className="field-label">AUTHORIZED TOOLS CALLED · DEMO SANDBOX</span>
+              <ul>
+                {toolCalls.map((item, index) => (
+                  <li key={item.name + index}>
+                    <strong>{item.name}</strong>{" "}
+                    <span className={`tool-badge ${item.authorized === false ? "tool-badge-denied" : ""}`}>
+                      {item.authorized === false ? "DENIED" : (item.scope ?? "read_only")}
+                      {item.target ? ` · ${item.target}` : ""}
+                      {typeof item.durationMs === "number" ? ` · ${item.durationMs}ms` : ""}
+                    </span>
+                    : {item.summary}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : toolCatalog ? (
+            <div className="brief-section">
+              <span className="field-label">AUTHORIZED TOOL POLICY · DEMO SANDBOX</span>
+              <p>
+                {toolCatalog.authorizedTools.length} read-only/sandbox tools enabled ({toolCatalog.authorizedTools.map((tool) => tool.name).join(", ")}).
+                {" "}Production mutations ({toolCatalog.blockedActions.map((action) => action.name).join(", ")}) are blocked.
+              </p>
+            </div>
+          ) : null}
           <div className="brief-section"><span className="field-label">NEXT ACTION</span><p>{analysis?.nextAction ?? "Submit a request to start gathering context."}</p></div>
           {analysis?.questions.length ? <div className="brief-section"><span className="field-label">OPEN QUESTIONS</span><ul>{analysis.questions.map((question) => <li key={question}>{question}</li>)}</ul></div> : null}
           {analysis?.evidence.length ? <div className="brief-section"><span className="field-label">EVIDENCE / NOTES</span><ul className="evidence-list">{analysis.evidence.map((item) => <li key={item}>{item}</li>)}</ul></div> : null}
@@ -138,7 +192,7 @@ export default function Home() {
         </aside>
       </section>
 
-      <footer className="footer"><span>AI PRODUCT & ENGINEERING AGENT</span><span>LOCAL CASE STORE · NO PRODUCTION INTEGRATIONS</span></footer>
+      <footer className="footer"><span>AI PRODUCT & ENGINEERING AGENT</span><span>LOCAL CASE STORE · LOCAL OLLAMA · NO PRODUCTION INTEGRATIONS</span></footer>
     </main>
   );
 }

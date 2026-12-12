@@ -1,25 +1,42 @@
 # Resolve AI - Product & Engineering Agent
 
-A Next.js sandbox for request intake, contextual questions, classification, saved case history, an audit trail, and optional OpenAI analysis.
+A Next.js sandbox for request intake, contextual questions, classification, persisted case history, an audit trail, and local Ollama analysis.
 
 ## Run locally
 
-1. Use Node.js 20.9 or newer.
-2. Open a terminal in this `frontend` folder.
-3. Run `npm install`.
-4. Copy `.env.example` to `.env.local` if you want to use OpenAI, then set `OPENAI_API_KEY` and (optionally) `OPENAI_MODEL` in `.env.local`. Never commit `.env.local`.
-5. Run `npm run dev` and open `http://localhost:3000`.
+Use Node.js 20.9 or newer. In this `frontend` folder, run `npm ci`.
 
-Without an API key, the app uses its deterministic sandbox workflow. With a valid key, the server sends the case conversation to the OpenAI Responses API and requests a schema-validated analysis. The browser never receives the API key.
+## Run the local LLM
 
-## Case storage
+1. Install and start [Ollama for Windows](https://ollama.com/download/windows).
+2. In PowerShell, download a tool-capable model: `ollama pull qwen3.5:4b`.
+3. Keep Ollama running while using the app. Its local API defaults to `http://127.0.0.1:11434`.
+4. Optional: set `OLLAMA_BASE_URL` and `OLLAMA_MODEL` in `.env.local`. The defaults are shown in `.env.example`.
 
-Cases are saved as JSON files under `.local/cases/` and can be listed with `GET /api/cases` or fetched by ID with `GET /api/cases/{caseId}`. The storage is local to this development server; it is not a shared database and should be replaced with PostgreSQL or another durable store before deployment.
+No OpenAI API key or API credits are needed. If Ollama or its model is unavailable, the app falls back to sandbox analysis.
 
-## Safety and current limits
+## Connect local PostgreSQL
 
-- No company logs, databases, tickets, or source repositories are connected. Evidence in sandbox mode is sample data.
-- The model is instructed not to claim it investigated unavailable systems.
-- The app does not create tickets, pull requests, deploy code, or change production systems.
-- There is no authentication or role-based access control yet. Keep the local server private and use only demo data.
-- Model calls incur API usage when `OPENAI_API_KEY` is configured.
+PostgreSQL 18 is installed on this computer, but the server is currently stopped (nothing is listening on port 5432).
+
+1. Start the PostgreSQL 18 service in Windows Services (`services.msc`). If Windows asks for administrator permission, start it yourself.
+2. In pgAdmin, create a database named `autonomous_ai_agent`.
+3. Copy `.env.example` to `.env.local` and set `DATABASE_URL` using the username and password you use for PostgreSQL, for example `postgresql://postgres:YOUR_PASSWORD@localhost:5432/autonomous_ai_agent`. Keep `.env.local` private; it is ignored by Git.
+4. Run `npm run db:setup` to create the case, message, and audit-event tables.
+5. Run `npm run dev` and open `http://localhost:3000`. The header and `GET /api/db/status` show whether PostgreSQL is connected.
+
+If you use a hosted PostgreSQL service instead, use its connection string as provided. Do not paste passwords or connection strings into chat or commit them to GitHub.
+
+## Storage behavior
+
+When `DATABASE_URL` is set, cases and audit events are stored in PostgreSQL. When it is absent, the app uses local JSON files under `.local/cases/` as a fallback. If a URL is configured but PostgreSQL is unavailable, the app reports a database error instead of silently writing to a different store.
+
+The schema is in `db/schema.sql`; `scripts/db-setup.mjs` applies it. Existing local JSON cases are not automatically imported into PostgreSQL.
+
+## AI behavior and safety
+
+- The server uses a local Ollama model for schema-validated decisions and two allow-listed, read-only tools for fixed dashboard and quiet-hours demo fixtures.
+- No hosted LLM key is required. If Ollama is unavailable, the server uses deterministic sandbox analysis.
+- Tool results are labeled as sample data. There are no company log, ticket, database, or source-code lookups in the LLM tool set.
+- The app does not create tickets, pull requests, deployments, or production changes.
+- Authentication and role-based access control are not implemented. Keep the local server private and use demo data.
