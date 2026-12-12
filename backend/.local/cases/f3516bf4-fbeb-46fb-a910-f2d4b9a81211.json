@@ -1,7 +1,7 @@
 {
   "id": "f3516bf4-fbeb-46fb-a910-f2d4b9a81211",
   "createdAt": "2026-12-12T19:32:10.364Z",
-  "updatedAt": "2026-12-12T19:32:21.673Z",
+  "updatedAt": "2026-12-12T20:55:51.864Z",
   "messages": [
     {
       "role": "user",
@@ -18,19 +18,50 @@
     {
       "role": "assistant",
       "content": "I’ve recorded the request. I need a little more context before I can recommend a safe next step."
+    },
+    {
+      "role": "user",
+      "content": "Hello"
+    },
+    {
+      "role": "assistant",
+      "content": "Please provide more details or ask a specific question so I can assist you better."
+    },
+    {
+      "role": "user",
+      "content": "Test Bug Investigation (Collection Dashboard)\n\nClick the Incorrect dashboard numbers button under Try a scenario.\nWhat to check on the right panel:\nClassification: Bug\nAuthorized Tools Called: get_demo_dashboard_snapshot, search_demo_logs, run_demo_reproduction with green read_only / sandbox_verify badges.\nEvidence / Notes: Shows the ₹6,000 discrepancy (₹1,18,500 displayed vs ₹1,24,500 expected) caused by UTC vs IST date bucketing on COL-1004.\nTest multi-turn follow-up: In the chat box at the bottom-left, type: Date range is 2026-12-12, all branches, expected 124500 but saw 118500. Press Enter — notice the confidence score increases and the Audit History updates."
+    },
+    {
+      "role": "assistant",
+      "content": "The issue with the dashboard numbers is confirmed. The missing record COL-1004 is causing the ₹6,000 discrepancy. The `COL-1004` record is missing from the displayed total, which explains the ₹6,000 difference. The `COL-1004` record is missing from the displayed total, which explains the ₹6,000 difference."
+    },
+    {
+      "role": "user",
+      "content": "Test Reclassification / Compliance Policy (7 PM Calling)\n\nClick New case, then click Calls blocked after 7 PM.\nWhat to check:\nClassification: Configuration / operations (not a software bug).\nAuthorized Tools Called: get_demo_call_policy, search_demo_logs, search_known_issues.\nEvidence / Notes: References QUIET_HOURS_19_00 and blocked sample calls after 19:00 local time."
+    },
+    {
+      "role": "assistant",
+      "content": "The QUIET_HOURS_19_00 policy is a mandatory compliance guard and should not be removed. Instead, verify customer timezone mappings or escalate policy exceptions to Compliance."
     }
   ],
   "analysis": {
-    "category": "Needs more information",
-    "confidence": 0.42,
-    "response": "I’ve recorded the request. I need a little more context before I can recommend a safe next step.",
+    "category": "Configuration / operations",
+    "confidence": 0.95,
+    "response": "The QUIET_HOURS_19_00 policy is a mandatory compliance guard and should not be removed. Instead, verify customer timezone mappings or escalate policy exceptions to Compliance.",
     "questions": [
-      "What were you trying to do, what happened instead, and who is affected?"
+      "Verify customer timezone mappings",
+      "Escalate policy exceptions to Compliance"
     ],
-    "nextAction": "Clarify the request before choosing an implementation path.",
-    "evidence": [],
-    "prd": [],
-    "status": "Gathering context",
+    "nextAction": "Verify customer timezone mappings or escalate policy exceptions to Compliance",
+    "evidence": [
+      "get_demo_call_policy",
+      "search_known_issues"
+    ],
+    "prd": [
+      "verify_customer_timezone_mappings",
+      "escalate_policy_exceptions_to_compliance"
+    ],
+    "status": "Ready for review",
     "decision": {
       "outcome": "ask_for_context",
       "rationale": "Important context is still missing, so ask before recommending implementation."
@@ -60,6 +91,54 @@
       "at": "2026-12-12T19:32:21.673Z",
       "type": "analysis_completed",
       "summary": "Analysis completed as Needs more information; status: Gathering context."
+    },
+    {
+      "id": "f7b4892e-c245-454f-acca-54e4d0205b42",
+      "at": "2026-12-12T20:52:16.705Z",
+      "type": "request_received",
+      "summary": "Requester added a message (5 characters)."
+    },
+    {
+      "id": "a89ce4f7-930d-4503-b045-9cd1cec6773e",
+      "at": "2026-12-12T20:52:16.705Z",
+      "type": "analysis_completed",
+      "summary": "Analysis completed as Needs more information; status: Ready for review."
+    },
+    {
+      "id": "1a050162-dd81-48fb-8d9c-fe5ef05e5e1c",
+      "at": "2026-12-12T20:53:28.089Z",
+      "type": "request_received",
+      "summary": "Requester added a message (671 characters)."
+    },
+    {
+      "id": "329b81ae-98a8-406e-9a6a-323c7f0ed082",
+      "at": "2026-12-12T20:53:28.089Z",
+      "type": "classification_changed",
+      "summary": "Classification changed from Needs more information to Bug."
+    },
+    {
+      "id": "93ceaea8-a09c-4a21-b1c2-4c7316b1a76a",
+      "at": "2026-12-12T20:53:28.089Z",
+      "type": "analysis_completed",
+      "summary": "Analysis completed as Bug; status: Ready for review."
+    },
+    {
+      "id": "bb0fe405-a1ca-488b-a91f-eb7ccfdcc981",
+      "at": "2026-12-12T20:55:51.864Z",
+      "type": "request_received",
+      "summary": "Requester added a message (372 characters)."
+    },
+    {
+      "id": "9a6adee2-c770-4704-a9ba-a864eb19f210",
+      "at": "2026-12-12T20:55:51.864Z",
+      "type": "classification_changed",
+      "summary": "Classification changed from Bug to Configuration / operations."
+    },
+    {
+      "id": "6f3e3252-cfb8-4ce4-81e4-dbf9c6b81016",
+      "at": "2026-12-12T20:55:51.864Z",
+      "type": "analysis_completed",
+      "summary": "Analysis completed as Configuration / operations; status: Ready for review."
     }
   ]
 }

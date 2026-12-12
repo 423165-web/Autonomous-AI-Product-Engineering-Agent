@@ -5,7 +5,7 @@ import {
   allowedTools,
   executeAllowedTool,
   getAuthorizedToolCatalog,
-} from "@/lib/ai/tools";
+} from "@/llm/tools";
 import { runSandboxWorkflow } from "@/lib/workflow";
 
 test("catalog exposes authorized tools and explicitly blocks production mutations", () => {

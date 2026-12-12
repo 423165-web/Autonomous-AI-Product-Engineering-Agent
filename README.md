@@ -1,2 +1,17 @@
-# Autonomous-AI-Product-Engineering-Agent
-An AI platform that turns vague business requests into actionable cases. It asks relevant questions, classifies issues, investigates bugs, drafts product requirements, and tracks progress—with people reviewing important decisions and proposed changes.
+# Autonomous AI Product Engineering Agent
+
+The repository separates the application into independent layers:
+
+- `frontend/` — Next.js user interface.
+- `backend/` — Express API, case workflow, local storage, database adapter, and LLM/tool orchestration.
+- `database/` — PostgreSQL schema.
+
+## Run locally
+
+1. Start the API in one terminal:
+   `cd backend`, `npm install`, then `npm run dev`.
+2. Start the UI in a second terminal:
+   `cd frontend`, `npm ci`, then `npm run dev`.
+3. Open `http://localhost:3000`. The UI sends API calls to `http://127.0.0.1:4000` by default.
+
+Copy `backend/.env.example` to `backend/.env.local` for backend settings. Ollama must be installed and running separately. Model files are managed by Ollama outside this repository; the app uses the sandbox workflow until the configured model is available. PostgreSQL is optional; without `DATABASE_URL`, cases are saved under `backend/.local/`.

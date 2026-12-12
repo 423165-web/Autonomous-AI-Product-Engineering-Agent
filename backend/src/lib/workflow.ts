@@ -1,5 +1,5 @@
 import type { CaseAnalysis, Category, Message, ToolCallSummary } from "@/lib/types";
-import { executeAllowedTool, failedToolSummary } from "@/lib/ai/tools";
+import { executeAllowedTool, failedToolSummary } from "@/llm/tools";
 
 function classify(text: string): Category {
   const value = text.toLowerCase();

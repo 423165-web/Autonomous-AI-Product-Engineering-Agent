@@ -17,6 +17,8 @@ const scenarios = [
   { label: "Fix fails its tests", text: "The proposed bug fix was made, but the test cases fail." },
 ];
 
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:4000").replace(/\/+$/, "");
+
 const initialMessage: Message = {
   role: "assistant",
   content: "Describe a business or product problem. I’ll ask for missing context, explain my classification, and suggest a safe next action.",
@@ -37,11 +39,11 @@ export default function Home() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/db/status")
+    fetch(`${API_BASE_URL}/api/db/status`)
       .then((response) => response.json())
       .then((status: DatabaseStatus) => { if (active) setDatabaseStatus(status); })
       .catch(() => { if (active) setDatabaseStatus({ mode: "local", configured: false, connected: false }); });
-    fetch("/api/tools")
+    fetch(`${API_BASE_URL}/api/tools`)
       .then((response) => response.json())
       .then((catalog: ToolCatalog) => { if (active) setToolCatalog(catalog); })
       .catch(() => { if (active) setToolCatalog(null); });
@@ -87,7 +89,7 @@ export default function Home() {
     setBusy(true);
     setProviderWarning(null);
     try {
-      const response = await fetch("/api/cases", {
+      const response = await fetch(`${API_BASE_URL}/api/cases`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ caseId, message: clean, history: previous }),

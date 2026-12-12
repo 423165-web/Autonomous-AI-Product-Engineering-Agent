@@ -3,7 +3,7 @@ import {
   AUTHORIZED_TOOL_POLICIES,
   DENIED_PRODUCTION_ACTIONS,
   authorizeToolCall,
-} from "@/lib/ai/tool-policy";
+} from "@/llm/tool-policy";
 import { demoAppLogs, type DemoLogLevel } from "@/lib/demo-app/logs";
 import {
   computeCollectionDashboardSnapshot,

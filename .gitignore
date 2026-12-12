@@ -1,16 +1,15 @@
 # Dependencies
 **/node_modules/
 
-# Next.js build and development output
+# Framework and build output
 **/.next/
-
-# Build output
 **/out/
 **/dist/
 **/coverage/
 
+# Local-only case snapshots
+**/.local/
+
 # Local environment variables
 .env*
 !.env.example
-# Local-only case snapshots. Replace with a shared database before deployment.
-frontend/.local/
