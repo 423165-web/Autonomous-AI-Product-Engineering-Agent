@@ -1,22 +1,25 @@
 # Resolve AI - Product & Engineering Agent
 
-An executable Next.js sandbox for demonstrating request intake, contextual questions, provisional classification, sample evidence, draft requirements, and human review.
+A Next.js sandbox for request intake, contextual questions, classification, saved case history, an audit trail, and optional OpenAI analysis.
 
 ## Run locally
 
-1. Install Node.js 20.9 or newer if it is not already installed.
+1. Use Node.js 20.9 or newer.
 2. Open a terminal in this `frontend` folder.
 3. Run `npm install`.
-4. Run `npm run dev`.
-5. Open `http://localhost:3000`.
+4. Copy `.env.example` to `.env.local` if you want to use OpenAI, then set `OPENAI_API_KEY` and (optionally) `OPENAI_MODEL` in `.env.local`. Never commit `.env.local`.
+5. Run `npm run dev` and open `http://localhost:3000`.
 
-The demo has no external integrations or API key requirement. Its workflow logic lives in `lib/workflow.ts`, and the case endpoint is `app/api/cases/route.ts`.
+Without an API key, the app uses its deterministic sandbox workflow. With a valid key, the server sends the case conversation to the OpenAI Responses API and requests a schema-validated analysis. The browser never receives the API key.
 
-## Current limits
+## Case storage
 
-- Classification and responses use deterministic demo logic, not an LLM.
-- Case state is saved in the browser's local storage on that device.
-- Evidence is sample data; no company logs, databases, tickets, or source code are connected.
-- It does not write tickets, open pull requests, deploy code, or change production systems.
+Cases are saved as JSON files under `.local/cases/` and can be listed with `GET /api/cases` or fetched by ID with `GET /api/cases/{caseId}`. The storage is local to this development server; it is not a shared database and should be replaced with PostgreSQL or another durable store before deployment.
 
-Replace the deterministic analysis in `lib/workflow.ts` with a model call and authorized tools when ready. Keep approval checks on the server before adding write-capable integrations.
+## Safety and current limits
+
+- No company logs, databases, tickets, or source repositories are connected. Evidence in sandbox mode is sample data.
+- The model is instructed not to claim it investigated unavailable systems.
+- The app does not create tickets, pull requests, deploy code, or change production systems.
+- There is no authentication or role-based access control yet. Keep the local server private and use only demo data.
+- Model calls incur API usage when `OPENAI_API_KEY` is configured.

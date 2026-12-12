@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import type { CaseAnalysis, Message } from "@/lib/types";
+import type { CaseAnalysis, CaseEvent, CaseAnalysisResponse, Message } from "@/lib/types";
 
 const scenarios = [
   { label: "Incorrect dashboard numbers", text: "The collection dashboard is showing incorrect numbers." },
@@ -19,6 +19,10 @@ const initialMessage: Message = {
 export default function Home() {
   const [messages, setMessages] = useState<Message[]>([initialMessage]);
   const [analysis, setAnalysis] = useState<CaseAnalysis | null>(null);
+  const [caseId, setCaseId] = useState<string | null>(null);
+  const [events, setEvents] = useState<CaseEvent[]>([]);
+  const [mode, setMode] = useState<"openai" | "sandbox">("sandbox");
+  const [providerWarning, setProviderWarning] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -26,38 +30,53 @@ export default function Home() {
     const saved = window.localStorage.getItem("resolve-ai-case");
     if (!saved) return;
     try {
-      const state = JSON.parse(saved) as { messages?: Message[]; analysis?: CaseAnalysis | null };
+      const state = JSON.parse(saved) as {
+        caseId?: string | null;
+        messages?: Message[];
+        analysis?: CaseAnalysis | null;
+        events?: CaseEvent[];
+        mode?: "openai" | "sandbox";
+      };
       if (Array.isArray(state.messages) && state.messages.length) setMessages(state.messages);
       if (state.analysis) setAnalysis(state.analysis);
+      if (state.caseId) setCaseId(state.caseId);
+      if (Array.isArray(state.events)) setEvents(state.events);
+      if (state.mode) setMode(state.mode);
     } catch {
       window.localStorage.removeItem("resolve-ai-case");
     }
   }, []);
 
   useEffect(() => {
-    window.localStorage.setItem("resolve-ai-case", JSON.stringify({ messages, analysis }));
-  }, [messages, analysis]);
+    window.localStorage.setItem("resolve-ai-case", JSON.stringify({ caseId, messages, analysis, events, mode }));
+  }, [caseId, messages, analysis, events, mode]);
 
   const confidence = useMemo(() => analysis ? `${Math.round(analysis.confidence * 100)}%` : "—", [analysis]);
 
   async function submit(text: string) {
     const clean = text.trim();
     if (!clean || busy) return;
-    const previous = messages.filter((message) => message !== initialMessage);
+    const previous = messages.slice(1);
     const nextMessages: Message[] = [...messages, { role: "user", content: clean }];
     setMessages(nextMessages);
     setInput("");
     setBusy(true);
+    setProviderWarning(null);
     try {
       const response = await fetch("/api/cases", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: clean, history: previous }),
+        body: JSON.stringify({ caseId, message: clean, history: previous }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Request failed.");
-      setAnalysis(result as CaseAnalysis);
-      setMessages([...nextMessages, { role: "assistant", content: result.response }]);
+      const data = result as CaseAnalysisResponse & { providerWarning?: string | null };
+      setCaseId(data.caseId);
+      setAnalysis(data.analysis);
+      setEvents(data.events);
+      setMode(data.mode);
+      setProviderWarning(data.providerWarning ?? null);
+      setMessages([...nextMessages, { role: "assistant", content: data.analysis.response }]);
     } catch (error) {
       const reason = error instanceof Error ? error.message : "Please try again.";
       setMessages([...nextMessages, { role: "assistant", content: `I couldn’t process that request: ${reason}` }]);
@@ -69,6 +88,10 @@ export default function Home() {
   function reset() {
     setMessages([initialMessage]);
     setAnalysis(null);
+    setCaseId(null);
+    setEvents([]);
+    setMode("sandbox");
+    setProviderWarning(null);
     setInput("");
     window.localStorage.removeItem("resolve-ai-case");
   }
@@ -82,7 +105,7 @@ export default function Home() {
     <main className="shell">
       <header className="topbar">
         <a className="brand" href="#top"><span className="brand-mark">R</span><span>resolve<span className="brand-light">.ai</span></span></a>
-        <div className="topbar-right"><span className="sandbox"><span className="live-dot" /> Sandbox mode</span><button className="reset-button" onClick={reset}>New case</button></div>
+        <div className="topbar-right"><span className="sandbox"><span className="live-dot" /> {mode === "openai" ? "OpenAI model" : "Sandbox mode"}</span><button className="reset-button" onClick={reset}>New case</button></div>
       </header>
 
       <section className="hero" id="top">
@@ -93,7 +116,7 @@ export default function Home() {
 
       <section className="workspace" aria-label="AI case workspace">
         <div className="conversation panel">
-          <div className="panel-heading"><div><span className="section-kicker">01 / INTAKE</span><h2>Talk through the issue</h2></div><span className="case-id">DEMO CASE</span></div>
+          <div className="panel-heading"><div><span className="section-kicker">01 / INTAKE</span><h2>Talk through the issue</h2></div><span className="case-id">{caseId ? `CASE ${caseId.slice(0, 8).toUpperCase()}` : "NEW CASE"}</span></div>
           <div className="scenario-row"><span>Try a scenario</span>{scenarios.map((scenario) => <button key={scenario.label} onClick={() => void submit(scenario.text)} disabled={busy}>{scenario.label}</button>)}</div>
           <div className="chat" aria-live="polite">
             {messages.map((message, index) => <div className={`message ${message.role}`} key={`${index}-${message.content}`}><div className="avatar">{message.role === "assistant" ? "R" : "Y"}</div><div className="bubble"><span className="speaker">{message.role === "assistant" ? "RESOLVE" : "YOU"}</span><p>{message.content}</p></div></div>)}
@@ -104,16 +127,18 @@ export default function Home() {
 
         <aside className="insights panel">
           <div className="panel-heading"><div><span className="section-kicker">02 / CASE BRIEF</span><h2>What we know</h2></div><span className={`status ${analysis?.status === "Escalated" ? "status-alert" : ""}`}>{analysis?.status ?? "Waiting"}</span></div>
+          {providerWarning ? <div className="brief-section"><span className="field-label">PROVIDER NOTICE</span><p>{providerWarning}</p></div> : null}
           <div className="classification"><span className="field-label">CURRENT CLASSIFICATION</span><div className="classification-main"><span className="category-icon">✳</span><strong>{analysis?.category ?? "Not classified yet"}</strong></div><div className="confidence"><span>Confidence</span><strong>{confidence}</strong><div className="confidence-track"><i style={{ width: confidence }} /></div></div></div>
           <div className="brief-section"><span className="field-label">NEXT ACTION</span><p>{analysis?.nextAction ?? "Submit a request to start gathering context."}</p></div>
           {analysis?.questions.length ? <div className="brief-section"><span className="field-label">OPEN QUESTIONS</span><ul>{analysis.questions.map((question) => <li key={question}>{question}</li>)}</ul></div> : null}
           {analysis?.evidence.length ? <div className="brief-section"><span className="field-label">EVIDENCE / NOTES</span><ul className="evidence-list">{analysis.evidence.map((item) => <li key={item}>{item}</li>)}</ul></div> : null}
           {analysis?.prd.length ? <div className="brief-section"><span className="field-label">DRAFT REQUIREMENT</span><ul>{analysis.prd.map((item) => <li key={item}>{item}</li>)}</ul></div> : null}
+          {events.length ? <div className="brief-section"><span className="field-label">AUDIT HISTORY</span><ul>{events.slice(-5).map((item) => <li key={item.id}>{item.summary}</li>)}</ul></div> : null}
           <div className="human-note"><span className="shield">✓</span><p><strong>Human review required</strong><br />This demo cannot change production systems or create tickets.</p></div>
         </aside>
       </section>
 
-      <footer className="footer"><span>AI PRODUCT & ENGINEERING AGENT</span><span>DEMO DATA ONLY · NO PRODUCTION INTEGRATIONS</span></footer>
+      <footer className="footer"><span>AI PRODUCT & ENGINEERING AGENT</span><span>LOCAL CASE STORE · NO PRODUCTION INTEGRATIONS</span></footer>
     </main>
   );
 }
