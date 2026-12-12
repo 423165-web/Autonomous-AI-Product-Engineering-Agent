@@ -1,0 +1,14 @@
+# Dependencies
+**/node_modules/
+
+# Next.js build and development output
+**/.next/
+
+# Build output
+**/out/
+**/dist/
+**/coverage/
+
+# Local environment variables
+.env*
+!.env.example
