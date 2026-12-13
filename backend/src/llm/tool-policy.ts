@@ -1,6 +1,12 @@
 import type { ToolActorRole, ToolScope } from "@/lib/types";
 
-export type ToolTarget = "demo_app" | "demo_logs" | "demo_records" | "demo_knowledge";
+export type ToolTarget =
+  | "demo_app"
+  | "demo_logs"
+  | "demo_records"
+  | "demo_knowledge"
+  | "isolated_sandbox"
+  | "human_review_queue";
 
 export type ToolPolicyRule = {
   name: string;
@@ -27,6 +33,10 @@ export const DENIED_PRODUCTION_ACTIONS = [
   {
     name: "create_external_ticket",
     reason: "External ticket creation requires human review in this workspace.",
+  },
+  {
+    name: "merge_to_production",
+    reason: "Merging or deploying changes to production requires explicit human engineer approval.",
   },
 ] as const;
 
@@ -85,6 +95,30 @@ export const AUTHORIZED_TOOL_POLICIES: Record<string, ToolPolicyRule> = {
     target: "demo_knowledge",
     allowedRoles: ["ai_agent", "requester", "product_manager", "engineer"],
     description: "Search historical bugs, PRDs, and organization business rules in the demo knowledge base.",
+    requiresHumanApproval: false,
+  },
+  prepare_sandbox_patch: {
+    name: "prepare_sandbox_patch",
+    scope: "sandbox_write",
+    target: "isolated_sandbox",
+    allowedRoles: ["ai_agent", "engineer"],
+    description: "Copy target module into an isolated .sandbox-runs directory and apply an allowlisted patch without touching production.",
+    requiresHumanApproval: false,
+  },
+  run_sandbox_tests: {
+    name: "run_sandbox_tests",
+    scope: "sandbox_verify",
+    target: "isolated_sandbox",
+    allowedRoles: ["ai_agent", "engineer"],
+    description: "Execute node --test against baseline or isolated patched sandbox code.",
+    requiresHumanApproval: false,
+  },
+  create_draft_pr: {
+    name: "create_draft_pr",
+    scope: "draft_pr",
+    target: "human_review_queue",
+    allowedRoles: ["ai_agent", "engineer"],
+    description: "Create a draft pull request for human review after isolated sandbox tests pass.",
     requiresHumanApproval: false,
   },
 };

@@ -1,4 +1,4 @@
-import type { CaseAnalysis, CaseDecision, Category, Message, ToolCallSummary } from "@/lib/types";
+import type { CaseAnalysis, CaseDecision, Category, DraftPullRequest, Message, ToolCallSummary } from "@/lib/types";
 import {
   ToolAuthorizationError,
   allowedTools,
@@ -29,7 +29,8 @@ const instructions = [
   "You are an engineering intake assistant. Return a structured case analysis and decision.",
   "Answer the user's explicit question directly first. If an authorized read-only tool can answer it, use that tool and summarize its actual result. Do not ask permission to use an already-authorized tool.",
   "Ask only relevant unanswered questions needed for a next decision. Do not ask clarification questions for a simple informational request when tool evidence is enough. Preserve conflicting stakeholder statements and ask who decides. Do not assume a proposed solution is the underlying need.",
-  "For requests to investigate, inspect, check, or search app data, call the applicable authorized sandbox tool before making factual claims. Do not claim to have checked data unless the tool returned it. Evidence must come from the conversation or an authorized sandbox tool result. Authorized tools are strictly read-only or sandbox-verify against the demo app, logs, sample records, and historical knowledge base. Never claim a live production system or live database was queried.",
+  "For requests to investigate, inspect, check, or search app data, call the applicable authorized sandbox tool before making factual claims. Do not claim to have checked data unless the tool returned it. Evidence must come from the conversation or an authorized sandbox tool result. Authorized tools operate strictly on the demo app, logs, sample records, and an isolated .sandbox-runs directory. Never claim a live production system or live database was queried or modified.",
+  "When a collection-dashboard bug has sufficient context (date range and branch filter confirmed), reproduce it with run_sandbox_tests (mode='baseline'), prepare a fix in the isolated sandbox with prepare_sandbox_patch, verify with run_sandbox_tests (mode='patched'), and if tests pass call create_draft_pr for human review.",
   "Use ask_for_context while important questions remain, ready_for_human_review when a person can review the next step, or escalate when it cannot safely proceed. No production changes or external tickets may be made.",
   "For product requests, write concise PRD notes and mark unknowns to be confirmed.",
 ].join(" ");
@@ -116,8 +117,9 @@ export async function analyzeWithOllama(
     ...messages.slice(-20).map((item) => ({ role: item.role, content: item.content.slice(0, 2000) })),
   ];
   const toolCalls: ToolCallSummary[] = [];
+  let latestDraftPr: DraftPullRequest | undefined;
 
-  for (let round = 0; round <= 4; round += 1) {
+  for (let round = 0; round <= 5; round += 1) {
     // Keep tool selection separate from JSON-schema formatting. The local Ollama
     // model can then return native tool_calls before we constrain the final JSON.
     const assistant = getAssistantMessage(await request(history, { tools: true }));
@@ -133,10 +135,12 @@ export async function analyzeWithOllama(
       ];
       const finalAssistant = getAssistantMessage(await request(finalHistory, { structured: true }));
       if (typeof finalAssistant.content !== "string") throw new Error("Ollama returned no structured analysis.");
-      return { analysis: validateAnalysis(JSON.parse(finalAssistant.content) as unknown), toolCalls };
+      const analysis = validateAnalysis(JSON.parse(finalAssistant.content) as unknown);
+      if (latestDraftPr) analysis.draftPr = latestDraftPr;
+      return { analysis, toolCalls };
     }
 
-    if (round === 4 || toolCalls.length + calls.length > 6) {
+    if (round === 5 || toolCalls.length + calls.length > 8) {
       throw new Error("Ollama requested more tool calls than this workflow allows.");
     }
     history.push(assistant);
@@ -144,11 +148,12 @@ export async function analyzeWithOllama(
       const call = isObject(item) && isObject(item.function) ? item.function : {};
       const name = typeof call.name === "string" ? call.name : "";
       try {
-        const result = executeAllowedTool(name, parseArguments(call.arguments), {
+        const result = await executeAllowedTool(name, parseArguments(call.arguments), {
           actorRole: "ai_agent",
           caseId,
         });
         toolCalls.push(result.summary);
+        if (result.draftPr) latestDraftPr = result.draftPr;
         history.push({ role: "tool", tool_name: name, content: JSON.stringify(result.data) });
       } catch (error) {
         const reason = error instanceof ToolAuthorizationError

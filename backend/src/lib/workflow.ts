@@ -1,5 +1,6 @@
-import type { CaseAnalysis, Category, Message, ToolCallSummary } from "@/lib/types";
+import type { CaseAnalysis, Category, DraftPullRequest, Message, ToolCallSummary } from "@/lib/types";
 import { executeAllowedTool, failedToolSummary } from "@/llm/tools";
+import { applyProductDiscovery } from "@/lib/product-discovery";
 
 function classify(text: string): Category {
   const value = text.toLowerCase();
@@ -11,18 +12,18 @@ function classify(text: string): Category {
   return "Needs more information";
 }
 
-function runTool(
+async function runTool(
   toolCalls: ToolCallSummary[],
   evidence: string[],
   name: string,
   args: Record<string, unknown>,
   caseId?: string,
-) {
+): Promise<{ data: Record<string, unknown>; draftPr?: DraftPullRequest } | null> {
   try {
-    const result = executeAllowedTool(name, args, { actorRole: "ai_agent", caseId });
+    const result = await executeAllowedTool(name, args, { actorRole: "ai_agent", caseId });
     toolCalls.push(result.summary);
     evidence.push(result.summary.summary);
-    return result.data;
+    return { data: result.data, draftPr: result.draftPr };
   } catch (error) {
     const reason = error instanceof Error ? error.message : "Authorized tool failed.";
     toolCalls.push(failedToolSummary(name, reason));
@@ -30,12 +31,12 @@ function runTool(
   }
 }
 
-export function runSandboxWorkflow(
+export async function runSandboxWorkflow(
   message: string,
   history: Message[],
   caseId?: string,
-): { analysis: CaseAnalysis; toolCalls: ToolCallSummary[] } {
-  const combined = [...history.map((item) => item.content), message].join(" ");
+): Promise<{ analysis: CaseAnalysis; toolCalls: ToolCallSummary[] }> {
+  const combined = [...history.filter((item) => item.role === "user").map((item) => item.content), message].join(" ");
   const value = combined.toLowerCase();
   let category = classify(combined);
   const hasSpecifics = /expected|actual|displayed|instead|after 7|7 pm|customer|agent|workflow|user|metric|period|date|example|screenshot|error|2026-12-12/.test(value);
@@ -43,6 +44,7 @@ export function runSandboxWorkflow(
   const evidence: string[] = [];
   const prd: string[] = [];
   const toolCalls: ToolCallSummary[] = [];
+  let draftPr: DraftPullRequest | undefined;
   let nextAction = "Clarify the request before choosing an implementation path.";
   let status: CaseAnalysis["status"] = "Gathering context";
   let response = "I’ve recorded the request. I need a little more context before I can recommend a safe next step.";
@@ -55,49 +57,104 @@ export function runSandboxWorkflow(
     nextAction = "Request stakeholder decision, then update the requirement with the decision recorded.";
   } else if (/test fail|tests fail|test cases fail|failing test/.test(value)) {
     category = "Bug";
-    runTool(toolCalls, evidence, "run_demo_reproduction", { target: "proposed-fix-validation" }, caseId);
-    runTool(toolCalls, evidence, "search_demo_logs", { service: "ci-test-runner", level: "ERROR", limit: 3 }, caseId);
-    response = "The proposed fix did not pass its sandbox regression checks. I’m stopping the resolution attempt, keeping the failure evidence, and escalating for engineering review.";
+    await runTool(toolCalls, evidence, "prepare_sandbox_patch", { module: "collection-dashboard", strategy: "remove_status_filter_bad" }, caseId);
+    await runTool(toolCalls, evidence, "run_sandbox_tests", { mode: "patched" }, caseId);
+    await runTool(toolCalls, evidence, "run_demo_reproduction", { target: "proposed-fix-validation" }, caseId);
+    await runTool(toolCalls, evidence, "search_demo_logs", { service: "ci-test-runner", level: "ERROR", limit: 3 }, caseId);
+    response = "The proposed fix did not pass its sandbox regression checks. I’m stopping the resolution attempt, keeping the failure evidence, and escalating for engineering review without creating a PR.";
     evidence.push("No code was deployed to production and no live database was modified.");
     nextAction = "Escalate with the failing regression test, attempted fix hypothesis, and investigation logs.";
     status = "Escalated";
   } else if (/after 7|7 pm|after hours|quiet.hours/.test(value)) {
     category = "Configuration / operations";
-    runTool(toolCalls, evidence, "get_demo_call_policy", {}, caseId);
-    runTool(toolCalls, evidence, "search_demo_logs", { service: "dialer-service", query: "QUIET_HOURS_19_00", limit: 3 }, caseId);
-    runTool(toolCalls, evidence, "search_known_issues", { query: "7 pm quiet hours compliance", limit: 2 }, caseId);
+    await runTool(toolCalls, evidence, "get_demo_call_policy", {}, caseId);
+    await runTool(toolCalls, evidence, "search_demo_logs", { service: "dialer-service", query: "QUIET_HOURS_19_00", limit: 3 }, caseId);
+    await runTool(toolCalls, evidence, "search_known_issues", { query: "7 pm quiet hours compliance", limit: 2 }, caseId);
     response = "This is an intentional quiet-hours compliance guard rather than a software defect. Calls after 7 PM local time are blocked by rule QUIET_HOURS_19_00; confirm whether a compliance exception or timezone mapping check is needed.";
     questions.push("Which customer region or timezone is affected, and has Compliance approved an exception?");
     nextAction = "Confirm the compliance rule and affected timezone before routing to configuration or policy review.";
   } else if (/productivity|ai to improve agent|improve agent/.test(value)) {
     category = "Feature request";
-    runTool(toolCalls, evidence, "search_known_issues", { query: "agent productivity", limit: 3 }, caseId);
+    await runTool(toolCalls, evidence, "search_known_issues", { query: "agent productivity", limit: 3 }, caseId);
     response = "This is a product goal, but ‘improve productivity’ could mean several things. I checked historical discovery notes and will capture the desired outcome without assuming AI automation is the right solution.";
-    questions.push("Which agents and workflow are affected, and what measurable outcome should improve?");
-    questions.push("What is the current baseline and how will you measure success?");
-    prd.push("Problem: Agent productivity is below the desired level; the affected workflow and baseline are still to be confirmed.");
-    prd.push("Users: To be confirmed with the requester.");
-    prd.push("Acceptance criteria: Define a measurable improvement against the agreed baseline; do not prescribe an AI solution before validating the need.");
-    nextAction = "Gather user, workflow, baseline, and success metric; then review the PRD with stakeholders.";
+    const hasWorkflowDetail = /\b(?:call handling|post-call|disposition|customer lookup|data entry|collections|support|sales|recovery|workflow)\b/.test(value);
+    const hasBaseline = /\b(?:baseline|currently|current\s+\w+\s+(?:takes|is|averages)|\d+\s*(?:minutes?|hours?))\b/.test(value);
+    const hasSuccessMetric = /\b(?:success metric|measure success|target|goal|\d+\s*(?:%|percent|minutes?|hours?))\b/.test(value);
+    if (!hasWorkflowDetail) questions.push("Which agent group and workflow are affected?");
+    if (!hasBaseline && !hasSuccessMetric) questions.push("What is the current baseline, and what measurable outcome would count as success?");
+    else if (!hasBaseline) questions.push("What is the current baseline for that outcome?");
+    else if (!hasSuccessMetric) questions.push("What target or success metric should we use against that baseline?");
+    prd.push("Problem: Improve agent productivity; the underlying workflow and measurable outcome must be confirmed before choosing a solution.");
+    prd.push("Users and workflow: " + (hasWorkflowDetail ? "Requester supplied workflow context; confirm the affected agent group and scope." : "To be confirmed with the requester."));
+    prd.push("Baseline and success metric: " + (hasBaseline && hasSuccessMetric ? "Requester supplied both; validate with stakeholders." : "Open discovery item; agree before implementation."));
+    prd.push("Solution: Keep AI as a hypothesis and compare it with workflow or tooling changes after discovery.");
+    nextAction = questions.length
+      ? "Gather the remaining discovery details before selecting a solution."
+      : "Review the discovery notes with stakeholders before selecting a solution.";
   } else if (/whatsapp/.test(value)) {
     category = "Bug";
-    runTool(toolCalls, evidence, "search_demo_logs", { service: "whatsapp-notifier", level: "ERROR", limit: 3 }, caseId);
-    runTool(toolCalls, evidence, "inspect_demo_app_module", { module: "whatsapp-notifier" }, caseId);
+    await runTool(toolCalls, evidence, "search_demo_logs", { service: "whatsapp-notifier", level: "ERROR", limit: 3 }, caseId);
+    await runTool(toolCalls, evidence, "inspect_demo_app_module", { module: "whatsapp-notifier" }, caseId);
     response = "I found template parameter mismatch errors in the demo WhatsApp notifier logs. Please confirm which message campaign or customer segment stopped receiving messages.";
     questions.push("Which campaign or template is affected, and when did deliveries stop?");
     nextAction = "Verify the campaign template payload against the expected 3-variable schema in the sandbox.";
   } else if (/collection|dashboard|numbers/.test(value)) {
     category = "Bug";
-    runTool(toolCalls, evidence, "get_demo_dashboard_snapshot", { metric: "collections" }, caseId);
-    runTool(toolCalls, evidence, "search_demo_logs", { service: "collection-dashboard", query: "UTC", limit: 3 }, caseId);
-    runTool(toolCalls, evidence, "run_demo_reproduction", { target: "collection-dashboard-repro" }, caseId);
-    response = hasSpecifics
-      ? "I reproduced a ₹6,000 collection discrepancy in the demo app: early-morning IST settlement COL-1004 was bucketed under the prior UTC date. Confirm the date range and filters you used before preparing a PR."
-      : "I reproduced a ₹6,000 mismatch in the demo collection dashboard caused by UTC vs IST date bucketing on COL-1004. Please share the date range, expected total, and displayed total you observed.";
-    questions.push("What date range and branch filters were selected when you saw the mismatch?");
-    nextAction = "Review the UTC vs IST bucketing root cause in collection-dashboard.ts and prepare a PR for human approval.";
+    await runTool(toolCalls, evidence, "get_demo_dashboard_snapshot", { metric: "collections" }, caseId);
+    await runTool(toolCalls, evidence, "search_demo_logs", { service: "collection-dashboard", query: "UTC", limit: 3 }, caseId);
+    await runTool(toolCalls, evidence, "inspect_demo_app_module", { module: "collection-dashboard" }, caseId);
+    await runTool(toolCalls, evidence, "run_demo_reproduction", { target: "collection-dashboard-repro" }, caseId);
+    await runTool(toolCalls, evidence, "run_sandbox_tests", { mode: "baseline" }, caseId);
+
+    const hasDateRange = /\b(?:20\d{2}-\d{2}-\d{2}|today|yesterday|last\s+\d+\s+days?|between\s+.{3,})\b/.test(value);
+    const hasBranchFilter = /\b(?:all branches|across branches|branch(?:es)?\s+(?:filter|=|:|[a-z0-9-]+))\b/.test(value);
+    const missingFilters: string[] = [];
+    if (!hasDateRange) {
+      questions.push("What date range was selected when you saw the mismatch?");
+      missingFilters.push("the date range");
+    }
+    if (!hasBranchFilter) {
+      questions.push("Which branch filter was selected?");
+      missingFilters.push("the branch filter");
+    }
+
+    if (missingFilters.length) {
+      response =
+        "I reproduced the ₹6,000 collection discrepancy in the demo app: early-morning IST settlement COL-1004 was bucketed under the prior UTC date. Please provide " +
+        missingFilters.join(" and ") +
+        " so I can prepare an isolated sandbox fix and draft PR.";
+      nextAction = "Gather the missing date range and branch filter, then patch and test in the isolated sandbox.";
+    } else {
+      await runTool(toolCalls, evidence, "prepare_sandbox_patch", { module: "collection-dashboard", strategy: "use_business_date_ist" }, caseId);
+      const patchedRun = await runTool(toolCalls, evidence, "run_sandbox_tests", { mode: "patched" }, caseId);
+      const patchedPassed = (patchedRun?.data.testRun as { passed?: boolean } | undefined)?.passed === true;
+
+      if (patchedPassed) {
+        const prResult = await runTool(
+          toolCalls,
+          evidence,
+          "create_draft_pr",
+          {
+            title: "Fix collection dashboard daily rollup to use IST business date",
+            rootCause: "computeDailyCollectionTotal sliced recordedAtUtc instead of businessDateIst, dropping early-morning IST settlements such as COL-1004 (₹6,000).",
+            summary: "Updated collection-dashboard.ts in an isolated sandbox to filter settled rows by businessDateIst; all sandbox tests pass and production remains untouched.",
+          },
+          caseId,
+        );
+        draftPr = prResult?.draftPr;
+        response =
+          "I reproduced the ₹6,000 collection discrepancy and recorded the supplied date range and branch scope. I applied the fix in an isolated sandbox, verified that all 3 regression tests now pass, and opened Draft PR " +
+          (draftPr?.id ?? "") +
+          " for human review. No production code was modified.";
+        nextAction = "Human engineer to review and approve the Draft PR before any merge to production.";
+      } else {
+        status = "Escalated";
+        response = "I reproduced the discrepancy and recorded the supplied date range and branch scope, but the isolated sandbox tests failed after patching. Escalating for human engineering review.";
+        nextAction = "Escalate the failing sandbox test output to engineering.";
+      }
+    }
   } else if (category === "Possible duplicate") {
-    runTool(toolCalls, evidence, "search_known_issues", { query: message, limit: 3 }, caseId);
+    await runTool(toolCalls, evidence, "search_known_issues", { query: message, limit: 3 }, caseId);
     response = "This may match an existing historical issue in the knowledge base. I’ll keep it flagged as a possible duplicate until a human confirms the match.";
     nextAction = "Review matched historical records and confirm whether to link this case.";
   } else if (category === "Feature request" || category === "Enhancement") {
@@ -118,12 +175,11 @@ export function runSandboxWorkflow(
     ? { outcome: "escalate", rationale: "A failed validation needs a human investigation before this can proceed." }
     : questions.length > 0
       ? { outcome: "ask_for_context", rationale: "Important context is still missing, so ask before recommending implementation." }
-      : { outcome: "ready_for_human_review", rationale: "The current information is enough to prepare a human-reviewed next step." };
+      : { outcome: "ready_for_human_review", rationale: "The current information and sandbox verification are ready for human review." };
 
-  return {
-    analysis: {
+  const analysis: CaseAnalysis = {
       category,
-      confidence: category === "Needs more information" ? 0.42 : hasSpecifics ? 0.85 : 0.72,
+      confidence: category === "Needs more information" ? 0.42 : hasSpecifics ? 0.88 : 0.72,
       response,
       questions,
       nextAction,
@@ -131,11 +187,12 @@ export function runSandboxWorkflow(
       prd,
       status,
       decision,
-    },
-    toolCalls,
+      ...(draftPr ? { draftPr } : {}),
   };
+
+  return { analysis: applyProductDiscovery(analysis, [...history.filter((item) => item.role === "user").map((item) => item.content), message].join(" ")), toolCalls };
 }
 
-export function analyzeCase(message: string, history: Message[]): CaseAnalysis {
-  return runSandboxWorkflow(message, history).analysis;
+export async function analyzeCase(message: string, history: Message[]): Promise<CaseAnalysis> {
+  return (await runSandboxWorkflow(message, history)).analysis;
 }

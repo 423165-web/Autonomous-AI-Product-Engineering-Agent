@@ -1,9 +1,11 @@
 # Autonomous AI Product Engineering Agent
 
+See [docs/requirements-coverage.md](docs/requirements-coverage.md) for the assignment-by-assignment implementation status, evaluation command, and remaining integration gaps.
+
 The repository separates the application into independent layers:
 
 - `frontend/` — Next.js user interface.
-- `backend/` — Express API, case workflow, local storage, database adapter, and LLM/tool orchestration.
+- `backend/` — Express API, case workflow, local storage, database adapter, LLM/tool orchestration, and optional approval-gated GitHub Issues integration.
 - `database/` — PostgreSQL schema.
 
 ## Run locally

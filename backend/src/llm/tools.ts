@@ -1,9 +1,15 @@
-import type { ToolActorRole, ToolCallSummary } from "@/lib/types";
+import type { DraftPullRequest, ToolActorRole, ToolCallSummary } from "@/lib/types";
 import {
   AUTHORIZED_TOOL_POLICIES,
   DENIED_PRODUCTION_ACTIONS,
   authorizeToolCall,
 } from "@/llm/tool-policy";
+import {
+  createDraftPullRequestFromSandbox,
+  prepareIsolatedSandboxPatch,
+  runIsolatedSandboxTests,
+  type PatchStrategy,
+} from "@/llm/sandbox-runner";
 import { demoAppLogs, type DemoLogLevel } from "@/lib/demo-app/logs";
 import {
   computeCollectionDashboardSnapshot,
@@ -145,6 +151,54 @@ export const allowedTools = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "prepare_sandbox_patch",
+      description: "Apply an allowlisted code fix inside an isolated sandbox copy of collection-dashboard. Never changes production.",
+      parameters: {
+        type: "object",
+        properties: {
+          module: { type: "string", enum: ["collection-dashboard"] },
+          strategy: { type: "string", enum: ["use_business_date_ist", "remove_status_filter_bad"] },
+        },
+        required: ["module", "strategy"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "run_sandbox_tests",
+      description: "Execute the real node --test suite in the isolated sandbox (baseline reproduction or patched verification).",
+      parameters: {
+        type: "object",
+        properties: {
+          mode: { type: "string", enum: ["baseline", "patched"] },
+        },
+        required: ["mode"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "create_draft_pr",
+      description: "Create a draft PR for human review from the verified isolated sandbox patch. Requires passing sandbox tests.",
+      parameters: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          rootCause: { type: "string" },
+          summary: { type: "string" },
+        },
+        required: [],
+        additionalProperties: false,
+      },
+    },
+  },
 ] as const;
 
 const ALLOWED_DATASETS = new Set(["collections", "calls", "policies"]);
@@ -196,11 +250,11 @@ export function getAuthorizedToolCatalog() {
   };
 }
 
-export function executeAllowedTool(
+export async function executeAllowedTool(
   name: string,
   args: unknown,
   context: ToolExecutionContext = {},
-): { data: Record<string, unknown>; summary: ToolCallSummary } {
+): Promise<{ data: Record<string, unknown>; summary: ToolCallSummary; draftPr?: DraftPullRequest }> {
   const startedAt = Date.now();
   const auth = authorizeToolCall(name, context.actorRole ?? "ai_agent");
   if (!auth.authorized) {
@@ -212,6 +266,7 @@ export function executeAllowedTool(
 
   let payload: Record<string, unknown>;
   let summaryText: string;
+  let draftPr: DraftPullRequest | undefined;
 
   switch (name) {
     case "get_demo_dashboard_snapshot": {
@@ -337,6 +392,52 @@ export function executeAllowedTool(
       break;
     }
 
+    case "prepare_sandbox_patch": {
+      assertAllowedKeys(input, ["module", "strategy"]);
+      const mod = optionalString(input.module, "module");
+      const strategy = optionalString(input.strategy, "strategy") as PatchStrategy | undefined;
+      if (mod !== "collection-dashboard") {
+        throw new ToolAuthorizationError("INVALID_ARGUMENTS", "module must be 'collection-dashboard'.");
+      }
+      if (strategy !== "use_business_date_ist" && strategy !== "remove_status_filter_bad") {
+        throw new ToolAuthorizationError("INVALID_ARGUMENTS", "strategy must be 'use_business_date_ist' or 'remove_status_filter_bad'.");
+      }
+      const patch = await prepareIsolatedSandboxPatch(strategy, context.caseId);
+      payload = { patch };
+      summaryText = patch.summary;
+      break;
+    }
+
+    case "run_sandbox_tests": {
+      assertAllowedKeys(input, ["mode"]);
+      const mode = optionalString(input.mode, "mode");
+      if (mode !== "baseline" && mode !== "patched") {
+        throw new ToolAuthorizationError("INVALID_ARGUMENTS", "mode must be 'baseline' or 'patched'.");
+      }
+      const testRun = await runIsolatedSandboxTests(mode, context.caseId);
+      payload = { testRun };
+      summaryText = testRun.summary;
+      break;
+    }
+
+    case "create_draft_pr": {
+      assertAllowedKeys(input, ["title", "rootCause", "summary"]);
+      const title = optionalString(input.title, "title");
+      const rootCause = optionalString(input.rootCause, "rootCause");
+      const summary = optionalString(input.summary, "summary");
+      try {
+        draftPr = createDraftPullRequestFromSandbox({ title, rootCause, summary }, context.caseId);
+      } catch (error) {
+        throw new ToolAuthorizationError(
+          "INVALID_ARGUMENTS",
+          error instanceof Error ? error.message : "Draft PR precondition failed.",
+        );
+      }
+      payload = { draftPr };
+      summaryText = `Created draft PR ${draftPr.id} (${draftPr.branch} -> ${draftPr.baseBranch}) for human review; production untouched.`;
+      break;
+    }
+
     default:
       throw new ToolAuthorizationError("UNAUTHORIZED_TOOL", `Tool "${name}" is not authorized.`);
   }
@@ -356,6 +457,7 @@ export function executeAllowedTool(
 
   return {
     data,
+    draftPr,
     summary: {
       name,
       summary: summaryText,

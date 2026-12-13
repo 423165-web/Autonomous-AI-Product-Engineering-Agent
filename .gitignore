@@ -7,8 +7,10 @@
 **/dist/
 **/coverage/
 
-# Local-only case snapshots
+# Local-only case snapshots and isolated sandbox runs
 **/.local/
+**/.sandbox-runs/
+**/*.tsbuildinfo
 
 # Local environment variables
 .env*
