@@ -91,6 +91,13 @@ Use the three role accounts configured in `.env.local`.
 - Requester: submit and follow cases.
 - Product manager: review complete product-discovery drafts.
 - Engineer: review passing sandbox draft PRs and create a GitHub review issue.
+  
+DEMO_REQUESTER_USERNAME=requester
+DEMO_REQUESTER_PASSWORD=requester@1234
+DEMO_PRODUCT_MANAGER_USERNAME=product-manager
+DEMO_PRODUCT_MANAGER_PASSWORD=product-manager@1234
+DEMO_ENGINEER_USERNAME=engineer
+DEMO_ENGINEER_PASSWORD=engineer@1234
 
 ### 4. Run the demonstration
 
